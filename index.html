@@ -1,0 +1,1022 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#000000" />
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="icon" type="image/png" href="icon-192.png" />
+<meta name="description" content="Nightshift — a festival timetable that keeps 4 am sets on the right day." />
+<title>Nightshift · Festival Timetable</title>
+
+<!-- ============================================================
+     NIGHTSHIFT — single-file festival timetable
+     Everything lives in this one file: styles, markup, logic.
+     Sections are labelled so you can find your way around in VS Code.
+     ============================================================ -->
+
+<style>
+/* ---------- design tokens ---------- */
+:root{
+  --night:#000;             /* true OLED black */
+  --panel:#110d1a;          /* raised surfaces */
+  --card:#0d0a14;           /* event cards */
+  --line:rgba(190,170,255,.16);
+  --ink:#f4f1fa;            /* main text */
+  --dim:#9c93b8;            /* muted text */
+  --laser:#ff3d7f;          /* hot pink — live / active / actions */
+  --laser-ink:#1c0410;      /* text on pink */
+  --star:#ffc857;           /* amber — starred sets */
+  --moon:#bfd7ff;           /* moonlight blue — past-midnight marker */
+  --uv:#b79cff;             /* ultraviolet — recommended for you */
+  --danger:#ff5d6c;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;background:var(--night);color:var(--ink);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{padding-bottom:calc(2rem + env(safe-area-inset-bottom))}
+button{font-family:inherit}
+.hidden{display:none!important}
+
+/* ---------- app header ---------- */
+header.app{display:flex;align-items:center;gap:.5rem;padding:.9rem 1rem .55rem}
+header.app h1{flex:1;min-width:0;margin:0;font-size:1.02rem;font-weight:800;
+  letter-spacing:.13em;text-transform:uppercase;line-height:1.15}
+header.app h1 small{display:block;color:var(--dim);font-weight:500;letter-spacing:.02em;
+  text-transform:none;font-size:.72rem;margin-top:2px}
+.iconbtn{flex:0 0 auto;background:var(--panel);border:1px solid var(--line);color:var(--ink);
+  width:38px;height:38px;border-radius:12px;font-size:1.05rem;display:grid;place-items:center;cursor:pointer}
+.iconbtn.small{width:36px;height:36px;border-radius:11px;position:relative}
+.iconbtn.openf{border-color:rgba(255,61,127,.55);color:var(--laser)}
+.iconbtn .dot{display:none;position:absolute;top:6px;right:6px;width:7px;height:7px;
+  border-radius:50%;background:var(--laser)}
+.iconbtn.flagged .dot{display:block}
+
+/* ---------- day tabs ---------- */
+nav.days{position:sticky;top:0;z-index:30;display:flex;gap:.5rem;overflow-x:auto;
+  padding:.5rem 1rem .65rem;background:linear-gradient(var(--night) 72%,transparent);
+  scrollbar-width:none}
+nav.days::-webkit-scrollbar{display:none}
+.daytab{flex:0 0 auto;border:1px solid var(--line);background:var(--panel);color:var(--ink);
+  padding:.5rem .9rem;border-radius:999px;font-size:.85rem;font-weight:700;cursor:pointer;white-space:nowrap}
+.daytab.on{background:var(--laser);border-color:var(--laser);color:var(--laser-ink)}
+
+/* ---------- view toggle + search ---------- */
+.controls{display:flex;gap:.5rem;padding:0 1rem .6rem;align-items:center;flex-wrap:wrap}
+.seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.seg button{background:none;border:0;color:var(--dim);padding:.52rem .58rem;font-size:.78rem;font-weight:700;cursor:pointer}
+.seg button.on{background:rgba(255,61,127,.16);color:var(--laser)}
+#q{flex:1;min-width:130px;background:var(--panel);border:1px solid var(--line);border-radius:12px;
+  color:var(--ink);padding:.52rem .75rem;font-size:.86rem}
+#q::placeholder{color:var(--dim)}
+
+/* ---------- schedule ---------- */
+main{padding:0 1rem}
+.stagehead{position:sticky;top:53px;z-index:20;display:flex;align-items:baseline;gap:.6rem;
+  padding:.85rem 0 .45rem;background:linear-gradient(var(--night) 76%,transparent)}
+.stagehead h2{margin:0;font-size:.78rem;letter-spacing:.24em;text-transform:uppercase;
+  color:var(--laser);font-weight:800}
+.stagehead .n{color:var(--dim);font-size:.72rem}
+
+.card{position:relative;background:var(--card);border:1px solid var(--line);
+  border-radius:14px;padding:.8rem .9rem;margin:.5rem 0}
+.card.live{border-color:rgba(255,61,127,.7);
+  box-shadow:0 0 0 1px rgba(255,61,127,.35),0 0 26px rgba(255,61,127,.10)}
+.artist{margin:0 2.1rem .28rem 0;font-size:1.22rem;line-height:1.06;font-weight:900;
+  text-transform:uppercase;letter-spacing:.015em;overflow-wrap:anywhere}
+.meta{display:flex;flex-wrap:wrap;gap:.3rem .75rem;align-items:center;
+  font-family:var(--mono);font-size:.82rem}
+.meta .dur{color:var(--dim)}
+.meta .moontag{color:var(--moon);font-size:.78rem}
+.chip{display:inline-block;margin-top:.45rem;font-size:.66rem;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--dim);border:1px solid var(--line);
+  padding:.22rem .55rem;border-radius:999px}
+.rectag{display:inline-block;margin-top:.45rem;font-size:.62rem;font-weight:800;letter-spacing:.18em;
+  text-transform:uppercase;color:var(--uv);border:1px solid rgba(183,156,255,.45);
+  padding:.22rem .55rem;border-radius:999px}
+.meta .chip,.meta .rectag{margin-top:0}
+.desc{margin:.5rem 0 0;color:var(--dim);font-size:.84rem;line-height:1.45;white-space:pre-line;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+.desc.open{-webkit-line-clamp:unset}
+.star{position:absolute;top:.5rem;right:.5rem;background:none;border:0;font-size:1.3rem;
+  color:#453a5e;cursor:pointer;padding:.25rem;line-height:1}
+.star.on{color:var(--star)}
+.livebadge{display:inline-flex;align-items:center;gap:.38rem;margin-top:.55rem;
+  font-size:.66rem;font-weight:800;letter-spacing:.2em;color:var(--laser)}
+.livebadge i{width:7px;height:7px;border-radius:50%;background:var(--laser);animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.livebadge i{animation:none}}
+.clash{margin-top:.55rem;font-size:.75rem;color:var(--danger);font-weight:600}
+
+/* the signature: where the clock wraps past midnight */
+.midnight{display:flex;align-items:center;gap:.65rem;margin:1rem 0 .35rem;color:var(--moon);
+  font-size:.64rem;font-weight:700;letter-spacing:.26em;text-transform:uppercase}
+.midnight::before,.midnight::after{content:"";flex:1;height:1px;
+  background:linear-gradient(90deg,transparent,rgba(191,215,255,.35),transparent)}
+
+.emptyday{color:var(--dim);text-align:center;padding:2.4rem 1rem;font-size:.9rem;line-height:1.55}
+
+/* ---------- filter chips + artist picker ---------- */
+.filters{display:flex;gap:.45rem;overflow-x:auto;padding:0 1rem .55rem;scrollbar-width:none}
+.filters::-webkit-scrollbar{display:none}
+.fchip{flex:0 0 auto;background:var(--panel);border:1px solid var(--line);color:var(--dim);
+  padding:.38rem .7rem;border-radius:999px;font-size:.76rem;font-weight:700;cursor:pointer;white-space:nowrap}
+.fchip.on{background:rgba(255,61,127,.16);border-color:rgba(255,61,127,.55);color:var(--laser)}
+.fchip.clear{color:var(--moon);border-color:rgba(191,215,255,.35)}
+#aList{max-height:46vh;overflow-y:auto;margin:.5rem 0;border:1px solid var(--line);border-radius:12px}
+.arow{display:flex;align-items:center;gap:.6rem;padding:.55rem .7rem;border-bottom:1px solid var(--line);
+  cursor:pointer;font-size:.9rem}
+.arow:last-child{border-bottom:0}
+.arow input{accent-color:var(--laser);width:18px;height:18px;flex:0 0 auto;margin:0}
+.arow .as{margin-left:auto;color:var(--dim);font-size:.66rem;letter-spacing:.08em;
+  text-transform:uppercase;text-align:right;flex:0 0 auto;padding-left:.5rem}
+
+/* ---------- gantt chart view ---------- */
+.gwrap{overflow-x:auto;margin:.6rem 0 0;scrollbar-width:thin;scrollbar-color:var(--panel) transparent}
+.grow{display:flex;border-bottom:1px solid var(--line)}
+.grow:last-child{border-bottom:0}
+.glabel{flex:0 0 84px;position:sticky;left:0;z-index:6;background:var(--night);
+  padding:.45rem .5rem .45rem 0;font-size:.62rem;font-weight:800;letter-spacing:.14em;
+  text-transform:uppercase;color:var(--laser);display:flex;align-items:center;
+  overflow:hidden;border-right:1px solid var(--line)}
+.ghead .glabel{color:var(--dim)}
+.gtrack{position:relative;flex:0 0 auto;
+  background:repeating-linear-gradient(90deg,rgba(190,170,255,.09) 0 1px,transparent 1px var(--pxh))}
+.ghead .gtrack{height:26px;background:none}
+.ghr{position:absolute;top:5px;font-family:var(--mono);font-size:.62rem;color:var(--dim)}
+.gblock{position:absolute;min-width:22px;background:#181226;border:1px solid var(--line);
+  border-radius:8px;color:var(--ink);padding:.3rem .45rem;text-align:left;overflow:hidden;
+  cursor:pointer;display:block}
+.gblock .ga{display:block;font-size:.7rem;font-weight:900;text-transform:uppercase;
+  letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.15}
+.gblock .gt{display:block;font-family:var(--mono);font-size:.58rem;color:var(--dim);
+  white-space:nowrap;overflow:hidden}
+.gblock.on{border-color:var(--star)}
+.gblock.on .ga{color:var(--star)}
+.gblock.live{border-color:rgba(255,61,127,.8);box-shadow:0 0 0 1px rgba(255,61,127,.35)}
+.gblock.rec{border-color:rgba(183,156,255,.55)}
+.gblock .rd{font-style:normal;color:var(--uv)}
+.gnow{position:absolute;top:0;bottom:0;width:2px;background:var(--laser);z-index:3;pointer-events:none}
+.gmid{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed rgba(191,215,255,.45);
+  z-index:2;pointer-events:none}
+.ghead .gmid::after{content:"☾";position:absolute;top:1px;left:3px;font-size:.6rem;color:var(--moon)}
+.gkey{margin:.55rem 0 0;font-size:.68rem;color:var(--dim);line-height:1.5}
+
+/* ---------- empty / welcome screen ---------- */
+#empty{padding:12vh 1.6rem 3rem;text-align:center}
+#empty .brand{font-size:2.05rem;font-weight:900;letter-spacing:.12em;text-transform:uppercase;margin:0}
+#empty .brand span{color:var(--laser)}
+#empty p{color:var(--dim);line-height:1.55;font-size:.92rem;max-width:36ch;margin:.85rem auto 1.5rem}
+.bigbtn{display:block;width:100%;max-width:340px;margin:.55rem auto;padding:.95rem;
+  border-radius:14px;font-size:.95rem;font-weight:800;cursor:pointer}
+.bigbtn.pri{background:var(--laser);color:var(--laser-ink);border:0}
+.bigbtn.sec{background:var(--panel);color:var(--ink);border:1px solid var(--line)}
+.fmt{font-size:.74rem;color:var(--dim);margin-top:1.3rem;line-height:1.5}
+
+/* ---------- settings dialog ---------- */
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:18px;
+  max-width:420px;width:calc(100% - 2.5rem);padding:1.1rem 1.1rem 1.2rem}
+dialog::backdrop{background:rgba(5,3,12,.65);backdrop-filter:blur(3px)}
+dialog h2{margin:.1rem 0 .9rem;font-size:.95rem;letter-spacing:.1em;text-transform:uppercase}
+.frow{margin:.85rem 0}
+.frow label{display:block;font-size:.72rem;color:var(--dim);letter-spacing:.07em;
+  text-transform:uppercase;margin-bottom:.35rem}
+.frow input,.frow select{width:100%;background:var(--night);border:1px solid var(--line);
+  color:var(--ink);border-radius:10px;padding:.6rem .7rem;font-size:.95rem}
+.frow .note{font-size:.74rem;color:var(--dim);margin-top:.4rem;line-height:1.45}
+.btnrow{display:flex;gap:.5rem;margin-top:1rem;flex-wrap:wrap}
+.btn{flex:1;padding:.65rem .8rem;border-radius:11px;border:1px solid var(--line);
+  background:var(--night);color:var(--ink);font-weight:700;font-size:.84rem;cursor:pointer}
+.btn.pri{background:var(--laser);border-color:var(--laser);color:var(--laser-ink)}
+.btn.danger{color:var(--danger);border-color:rgba(255,93,108,.4)}
+
+/* ---------- toast ---------- */
+#toast{position:fixed;left:50%;bottom:calc(1.2rem + env(safe-area-inset-bottom));
+  transform:translateX(-50%) translateY(18px);background:var(--laser);color:var(--laser-ink);
+  font-weight:700;font-size:.85rem;padding:.6rem 1.05rem;border-radius:999px;opacity:0;
+  pointer-events:none;transition:.25s;z-index:99;max-width:90vw;text-align:center}
+#toast.show{opacity:1;transform:translateX(-50%)}
+</style>
+</head>
+<body>
+
+<!-- ---------- header ---------- -->
+<header class="app">
+  <h1><span id="festTitle">Nightshift</span><small id="festSub"></small></h1>
+  <button class="iconbtn" id="importBtn" title="Import lineup files" aria-label="Import files">＋</button>
+  <button class="iconbtn" id="settingsBtn" title="Settings" aria-label="Settings">⚙</button>
+</header>
+
+<!-- ---------- day tabs / controls / schedule ---------- -->
+<nav class="days hidden" id="dayTabs"></nav>
+
+<div class="controls hidden" id="controls">
+  <div class="seg" id="viewSeg">
+    <button data-v="stage" class="on">Stages</button>
+    <button data-v="time">List</button>
+    <button data-v="chart">Chart</button>
+    <button data-v="star">★ Plan</button>
+  </div>
+  <input id="q" type="search" placeholder="Search artist or stage…" autocomplete="off">
+  <button class="iconbtn small" id="filterBtn" aria-label="Show filters" title="Filters">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2.4" stroke-linecap="round"><path d="M3 5h18M7 12h10M10 19h4"/></svg>
+    <i class="dot"></i>
+  </button>
+</div>
+
+<div class="filters hidden" id="filterBar"></div>
+
+<main id="main" class="hidden"></main>
+
+<!-- ---------- welcome screen (no data yet) ---------- -->
+<section id="empty">
+  <h1 class="brand">NIGHT<span>SHIFT</span></h1>
+  <p>A festival timetable that thinks the way festivals run: a 4 am closer belongs to the night it started, not to tomorrow's page.</p>
+  <button class="bigbtn pri" id="emptyImport">Import lineup (.ics / .csv / .json)</button>
+  <button class="bigbtn sec" id="sampleBtn">Load a sample lineup</button>
+  <p class="fmt">Sets starting before your cut-off time (06:00 by default) stay on the previous day.
+  Import as many files as you like — one per stage or per day all merge into one timetable.
+  Everything is stored on this device only.</p>
+</section>
+
+<!-- hidden file picker (no "accept" filter — Android's picker can grey out .ics otherwise) -->
+<input type="file" id="file" multiple class="hidden">
+
+<!-- ---------- settings ---------- -->
+<dialog id="dlg">
+  <h2>Settings</h2>
+  <div class="frow">
+    <label for="setName">Festival name</label>
+    <input id="setName" maxlength="48">
+  </div>
+  <div class="frow">
+    <label for="setCut">New day starts at</label>
+    <select id="setCut"></select>
+    <div class="note">Anything starting before this time counts as the previous day's night.
+    06:00 keeps a 4 am set on the right page.</div>
+  </div>
+  <div class="btnrow">
+    <button class="btn" id="exportBtn">Export backup</button>
+    <button class="btn danger" id="clearBtn">Clear all data</button>
+  </div>
+  <div class="btnrow">
+    <button class="btn" id="closeDlg">Close</button>
+    <button class="btn pri" id="saveDlg">Save</button>
+  </div>
+</dialog>
+
+<!-- ---------- artist filter picker ---------- -->
+<dialog id="aDlg">
+  <h2>Filter by artist</h2>
+  <div class="frow">
+    <input id="aSearch" placeholder="Type to narrow the list…" autocomplete="off">
+  </div>
+  <div id="aList"></div>
+  <div class="btnrow">
+    <button class="btn" id="aClear">Clear</button>
+    <button class="btn pri" id="aDone">Done</button>
+  </div>
+</dialog>
+
+<!-- ---------- set details (opened from the chart) ---------- -->
+<dialog id="evDlg">
+  <h3 class="artist" id="evA" style="margin:0 0 .4rem"></h3>
+  <div class="meta" id="evM"></div>
+  <span class="rectag hidden" id="evR">◆ For you</span>
+  <span class="chip" id="evS"></span>
+  <p class="desc open" id="evD" style="cursor:default"></p>
+  <div class="btnrow">
+    <button class="btn" id="evStar">☆ Star</button>
+    <button class="btn pri" id="evClose">Close</button>
+  </div>
+</dialog>
+
+<div id="toast" role="status"></div>
+
+<script>
+'use strict';
+/* ============================================================
+   1. SMALL HELPERS
+   ============================================================ */
+const $   = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g,
+  c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad = n => String(n).padStart(2, '0');
+function hash(s){ let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return 'e' + (h >>> 0).toString(36); }
+
+/* ============================================================
+   2. STORAGE
+   Inside a Claude artifact -> window.storage (persistent API).
+   Opened as a normal file in Chrome  -> localStorage.
+   The localStorage branch never runs inside Claude.
+   ============================================================ */
+const KEY = 'nightshift:v1';
+const hasWS = typeof window !== 'undefined' && typeof window.storage !== 'undefined' && window.storage;
+async function sGet(k){
+  if (hasWS) { try { const r = await window.storage.get(k); return r ? r.value : null; } catch(e){ return null; } }
+  try { return localStorage.getItem(k); } catch(e){ return null; }
+}
+async function sSet(k, v){
+  if (hasWS) { try { await window.storage.set(k, v); } catch(e){} return; }
+  try { localStorage.setItem(k, v); } catch(e){}
+}
+async function sDel(k){
+  if (hasWS) { try { await window.storage.delete(k); } catch(e){} return; }
+  try { localStorage.removeItem(k); } catch(e){}
+}
+
+/* ============================================================
+   3. STATE
+   events: {id, artist, stage, start(ms), end(ms|null), desc, allDay}
+   ============================================================ */
+const state = { name:'My Festival', cutoff:6, events:[], stars:{}, view:'stage', day:null, q:'',
+  fStages: new Set(), fArtists: new Set(), fRec: false };  // empty/false = no filter
+let filtersOpen = false;   // filter chip row visibility (session only, not saved)
+const openDesc = new Set();         // which descriptions the user expanded
+let saveT = null;
+function save(){
+  clearTimeout(saveT);
+  saveT = setTimeout(() => sSet(KEY, JSON.stringify(
+    { name: state.name, cutoff: state.cutoff, events: state.events, stars: state.stars,
+      fStages: [...state.fStages], fArtists: [...state.fArtists], fRec: state.fRec })), 250);
+}
+
+/* ============================================================
+   4. FESTIVAL-DAY MATHS  (the past-midnight logic)
+   Shift every timestamp back by the cut-off before taking the date:
+   01:30 Sat with a 06:00 cut-off  ->  counts as Friday.
+   ============================================================ */
+const dayKey   = t => { const d = new Date(t - state.cutoff * 3600000);
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+const dayLabel = k => new Date(k + 'T12:00:00').toLocaleDateString(undefined,
+  { weekday:'short', day:'numeric', month:'short' });
+const dayLong  = k => new Date(k + 'T12:00:00').toLocaleDateString(undefined,
+  { weekday:'long', day:'numeric', month:'long' });
+const fmtT   = t => { const d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+const isLate = t => new Date(t).getHours() < state.cutoff;   // started after midnight?
+function fmtDur(a, b){
+  if (!b || b <= a) return '';
+  const m = Math.round((b - a) / 60000), h = Math.floor(m / 60), mm = m % 60;
+  return h ? (h + ' h' + (mm ? ' ' + pad(mm) : '')) : (mm + ' min');
+}
+
+/* ============================================================
+   5. PARSERS — ICS, CSV, JSON
+   ============================================================ */
+function unesc(s){ return s.replace(/\\\\/g, '\u0000').replace(/\\n/gi, '\n')
+  .replace(/\\,/g, ',').replace(/\\;/g, ';').replace(/\u0000/g, '\\'); }
+
+function parseIcsStamp(raw){
+  const v = raw.trim();
+  let m = v.match(/^(\d{4})(\d{2})(\d{2})$/);          // date-only = all-day
+  if (m) return { t: new Date(+m[1], +m[2] - 1, +m[3], state.cutoff, 0, 0).getTime(), allDay: true };
+  m = v.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?(Z)?$/);
+  if (!m) return null;
+  const a = [+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)];
+  // "Z" = UTC -> converts to your device's timezone; otherwise read as local wall-clock time
+  const t = m[7] ? Date.UTC(a[0], a[1], a[2], a[3], a[4], a[5])
+                 : new Date(a[0], a[1], a[2], a[3], a[4], a[5]).getTime();
+  return { t, allDay: false };
+}
+function parseIcsDur(v){
+  const m = v.match(/^-?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/);
+  if (!m) return 0;
+  return (((+m[1] || 0) * 7 + (+m[2] || 0)) * 86400 + (+m[3] || 0) * 3600 + (+m[4] || 0) * 60 + (+m[5] || 0)) * 1000;
+}
+let icsCalName = null;   // X-WR-CALNAME from the most recent ICS parse
+function parseICS(text){
+  icsCalName = null;
+  const out = [];
+  // normalise newlines, then "unfold" wrapped lines (lines starting with a space/tab)
+  const lines = text.replace(/\r\n?/g, '\n').replace(/\n[ \t]/g, '').split('\n');
+  let cur = null;
+  for (const ln of lines){
+    if (/^BEGIN:VEVENT/i.test(ln)) { cur = {}; continue; }
+    if (/^END:VEVENT/i.test(ln)) {
+      if (cur && cur.DTSTART) {
+        const st = parseIcsStamp(cur.DTSTART);
+        if (st) {
+          let artist = unesc(cur.SUMMARY || 'Untitled set').trim();
+          let stage  = unesc(cur.LOCATION || '').trim();
+          // common pattern "Artist @ Stage" when no LOCATION field exists
+          if (!stage && artist.includes(' @ ')) {
+            const i = artist.indexOf(' @ ');
+            stage = artist.slice(i + 3).trim();
+            artist = artist.slice(0, i).trim();
+          }
+          let end = null;
+          if (cur.DTEND) { const e = parseIcsStamp(cur.DTEND); if (e && !e.allDay) end = e.t; }
+          else if (cur.DURATION) { const d = parseIcsDur(cur.DURATION); if (d > 0) end = st.t + d; }
+          out.push({
+            id: (cur.UID || '').trim() || hash(artist + st.t + stage),
+            artist, stage: stage || 'Main',
+            start: st.t, end,
+            desc: unesc(cur.DESCRIPTION || '').trim(),
+            allDay: st.allDay,
+            rec: /RECOMMEND/i.test(cur.CATEGORIES || '')
+          });
+        }
+      }
+      cur = null; continue;
+    }
+    if (!cur){
+      if (/^X-WR-CALNAME[:;]/i.test(ln)) icsCalName = unesc(ln.slice(ln.indexOf(':') + 1)).trim();
+      continue;
+    }
+    const ci = ln.indexOf(':'); if (ci < 1) continue;
+    let name = ln.slice(0, ci); const val = ln.slice(ci + 1);
+    const si = name.indexOf(';'); if (si >= 0) name = name.slice(0, si);  // drop ;TZID=... params
+    name = name.toUpperCase();
+    if (!(name in cur)) cur[name] = val;
+  }
+  return out;
+}
+
+/* Accepts "2026-05-22 23:30", ISO strings, "22/05/2026 23:30" (day/month), or epoch ms */
+function parseLoose(s){
+  if (s == null) return NaN;
+  if (typeof s === 'number') return s;
+  s = String(s).trim(); if (!s) return NaN;
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})[T ](\d{1,2}):(\d{2})/);
+  if (m) return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime();
+  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})[ T](\d{1,2}):(\d{2})/);
+  if (m) return new Date(+m[3], +m[2] - 1, +m[1], +m[4], +m[5]).getTime();
+  const t = Date.parse(s); return isNaN(t) ? NaN : t;
+}
+
+function csvRows(text){
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++){
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(f); f = '';
+      if (row.length > 1 || row[0] !== '') rows.push(row);
+      row = [];
+    } else f += c;
+  }
+  row.push(f); if (row.length > 1 || row[0] !== '') rows.push(row);
+  return rows;
+}
+function parseCSV(text){
+  const rows = csvRows(text); if (rows.length < 2) return [];
+  const h = rows[0].map(x => x.trim().toLowerCase());
+  const find = (...names) => { for (const n of names){ const i = h.indexOf(n); if (i >= 0) return i; } return -1; };
+  const iA  = find('artist','act','name','title','summary');
+  const iS  = find('stage','location','venue','room','area');
+  const iSt = find('start','start time','starts','begin','from','dtstart','time');
+  const iEn = find('end','end time','ends','finish','to','until','dtend');
+  const iDa = find('date','day');
+  const iD  = find('description','notes','info','details','genre');
+  if (iA < 0 || iSt < 0) return [];
+  const out = [];
+  for (let r = 1; r < rows.length; r++){
+    const row = rows[r]; if (!row[iA]) continue;
+    const stRaw = row[iSt] || '', dRaw = iDa >= 0 ? (row[iDa] || '') : '';
+    let start = parseLoose(stRaw);
+    if (isNaN(start) && dRaw) start = parseLoose(dRaw + ' ' + stRaw);   // "date" + "23:00" columns
+    if (isNaN(start)) continue;
+    let end = null;
+    if (iEn >= 0 && row[iEn]){
+      end = parseLoose(row[iEn]);
+      if (isNaN(end) && dRaw) end = parseLoose(dRaw + ' ' + row[iEn]);
+      if (isNaN(end)) end = null;
+      else if (end <= start) end += 86400000;   // "23:00 -> 01:00" crosses midnight
+    }
+    const artist = row[iA].trim();
+    const stage  = ((iS >= 0 ? row[iS] : '') || '').trim() || 'Main';
+    out.push({ id: hash(artist + start + stage), artist, stage, start, end,
+      desc: iD >= 0 ? (row[iD] || '').trim() : '', allDay: false });
+  }
+  return out;
+}
+
+function parseJSONfile(text){
+  let j; try { j = JSON.parse(text); } catch(e){ return []; }
+  if (j && !Array.isArray(j)){                       // a Nightshift backup file
+    if (Array.isArray(j.events)){
+      if (j.name) state.name = j.name;
+      if (j.cutoff != null) state.cutoff = +j.cutoff;
+      if (j.stars) Object.assign(state.stars, j.stars);
+      if (Array.isArray(j.fStages)) state.fStages = new Set(j.fStages);
+      if (Array.isArray(j.fArtists)) state.fArtists = new Set(j.fArtists);
+      if (j.fRec != null) state.fRec = !!j.fRec;
+      j = j.events;
+    } else return [];
+  }
+  const out = [];
+  for (const e of j){
+    if (!e) continue;
+    const artist = String(e.artist ?? e.name ?? e.title ?? e.summary ?? '').trim();
+    if (!artist) continue;
+    const start = parseLoose(e.start ?? e.begin ?? e.dtstart ?? e.startTime);
+    if (isNaN(start)) continue;
+    let end = parseLoose(e.end ?? e.finish ?? e.dtend ?? e.endTime);
+    if (isNaN(end)) end = null; else if (end <= start) end += 86400000;
+    const stage = String(e.stage ?? e.location ?? e.venue ?? 'Main').trim() || 'Main';
+    out.push({ id: e.id || hash(artist + start + stage), artist, stage, start, end,
+      desc: String(e.desc ?? e.description ?? '').trim(), allDay: false, rec: !!e.rec });
+  }
+  return out;
+}
+
+/* ============================================================
+   6. IMPORT
+   ============================================================ */
+async function handleFiles(files){
+  let added = 0, dup = 0, bad = 0;
+  for (const f of files){
+    let text; try { text = await f.text(); } catch(e){ bad++; continue; }
+    let evs = [];
+    if (/BEGIN:VCALENDAR/i.test(text) || /\.ics$/i.test(f.name)) evs = parseICS(text);
+    else { const t = text.trim(); evs = (t[0] === '{' || t[0] === '[') ? parseJSONfile(text) : parseCSV(text); }
+    if (!evs.length) { bad++; continue; }
+    const have = new Set(state.events.map(e => e.id));
+    for (const e of evs){
+      if (have.has(e.id)) { dup++; continue; }
+      have.add(e.id); state.events.push(e); added++;
+    }
+  }
+  if (added){
+    state.events.sort((a, b) => a.start - b.start);
+    if (state.name === 'My Festival' && icsCalName) state.name = icsCalName;
+    save(); state.day = null; render();
+    toast(added + ' sets imported' + (dup ? ' · ' + dup + ' duplicates skipped' : ''));
+  } else {
+    toast(bad ? 'Couldn\u2019t read that file — check the format'
+              : 'Nothing new in there' + (dup ? ' (all duplicates)' : ''));
+  }
+}
+
+/* ============================================================
+   7. RENDERING
+   ============================================================ */
+function days(){
+  const s = new Set(); for (const e of state.events) s.add(dayKey(e.start));
+  return [...s].sort();
+}
+function filtered(){
+  const q = state.q.toLowerCase();
+  return state.events.filter(e => dayKey(e.start) === state.day &&
+    (!state.fRec || e.rec) &&
+    (!state.fStages.size || state.fStages.has(e.stage)) &&
+    (!state.fArtists.size || state.fArtists.has(e.artist)) &&
+    (!q || e.artist.toLowerCase().includes(q) || e.stage.toLowerCase().includes(q) ||
+     e.desc.toLowerCase().includes(q)));
+}
+function card(e, showStage){
+  const now = Date.now();
+  const liveEnd = e.end || e.start + 3600000;
+  const live = !e.allDay && now >= e.start && now < liveEnd;
+  const star = !!state.stars[e.id];
+  const time = e.allDay ? 'All day' : fmtT(e.start) + (e.end ? ' – ' + fmtT(e.end) : '');
+  return '<article class="card' + (live ? ' live' : '') + '">' +
+    '<button class="star' + (star ? ' on' : '') + '" data-star="' + e.id + '" aria-label="Star this set">' +
+      (star ? '★' : '☆') + '</button>' +
+    '<h3 class="artist">' + esc(e.artist) + '</h3>' +
+    '<div class="meta"><span>' + esc(time) + '</span>' +
+      (e.end ? '<span class="dur">' + fmtDur(e.start, e.end) + '</span>' : '') +
+      (!e.allDay && isLate(e.start) ? '<span class="moontag">☾</span>' : '') +
+      (e.rec ? '<span class="rectag">◆ For you</span>' : '') +
+      (showStage ? '<span class="chip">' + esc(e.stage) + '</span>' : '') +
+    '</div>' +
+    (e.desc ? '<p class="desc' + (openDesc.has(e.id) ? ' open' : '') + '" data-id="' + e.id + '">' +
+      esc(e.desc) + '</p>' : '') +
+    (live ? '<span class="livebadge"><i></i>ON NOW</span>' : '') +
+  '</article>';
+}
+/* insert the "past midnight" divider where the clock wraps */
+function withMidnight(list, showStage){
+  let html = '', crossed = false;
+  for (const e of list){
+    if (!crossed && !e.allDay && isLate(e.start)){
+      html += '<div class="midnight"><span>☾ past midnight</span></div>';
+      crossed = true;
+    }
+    html += card(e, showStage);
+  }
+  return html;
+}
+function starHtml(list){
+  const clash = {};
+  for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++){
+    const a = list[i], b = list[j];
+    const ae = a.end || a.start + 3600000, be = b.end || b.start + 3600000;
+    if (a.start < be && b.start < ae){
+      (clash[a.id] = clash[a.id] || []).push(b.artist);
+      (clash[b.id] = clash[b.id] || []).push(a.artist);
+    }
+  }
+  let html = '', crossed = false;
+  for (const e of list){
+    if (!crossed && !e.allDay && isLate(e.start)){
+      html += '<div class="midnight"><span>☾ past midnight</span></div>'; crossed = true;
+    }
+    let c = card(e, true);
+    if (clash[e.id]) c = c.replace('</article>',
+      '<p class="clash">⚠ Clashes with ' + esc(clash[e.id].join(', ')) + '</p></article>');
+    html += c;
+  }
+  return html;
+}
+function noRes(){
+  const f = state.fStages.size || state.fArtists.size;
+  return '<p class="emptyday">Nothing matches' +
+    (state.q ? ' \u201C' + esc(state.q) + '\u201D' : '') +
+    (f ? ' your filters' : '') + ' on this day.' +
+    (f ? '<br><br><button class="btn" data-fclear style="flex:none;padding:.55rem 1.1rem">Clear filters</button>' : '') +
+    '</p>';
+}
+/* ---- gantt chart view ----
+   Stages become rows; each set is a block whose width = its duration.
+   Overlapping sets on one stage stack into extra "lanes" so nothing hides. */
+const PXH = 110, LANEH = 56, LABELW = 84;   // px per hour / row height / label column
+function lanes(list){
+  const ends = [];                           // running end-time of each lane
+  return list.map(e => {
+    const s = e.start, en = e.end || s + 3600000;
+    let l = ends.findIndex(t => t <= s);
+    if (l < 0) { l = ends.length; ends.push(en); } else ends[l] = en;
+    return { e, lane: l };
+  });
+}
+function chartHtml(evs){
+  if (!evs.length) return noRes();
+  const H = 3600000;
+  let min = Infinity, max = -Infinity;
+  for (const e of evs){ min = Math.min(min, e.start); max = Math.max(max, e.end || e.start + H); }
+  min = Math.floor(min / H) * H; max = Math.ceil(max / H) * H;   // snap to whole hours
+  const trackW = Math.round((max - min) / H * PXH);
+  const X = t => Math.round((t - min) / H * PXH);
+  const now = Date.now();
+
+  // vertical guides: dashed moon-blue line at midnight, pink line at "now"
+  let lines = '';
+  for (let t = min; t <= max; t += H)
+    if (new Date(t).getHours() === 0 && t > min && t < max)
+      lines += '<div class="gmid" style="left:' + X(t) + 'px"></div>';
+  if (now > min && now < max) lines += '<div class="gnow" style="left:' + X(now) + 'px"></div>';
+
+  let hours = '';
+  for (let t = min; t < max; t += H)
+    hours += '<span class="ghr" style="left:' + (X(t) + 4) + 'px">' + pad(new Date(t).getHours()) + '</span>';
+
+  let html = '<div class="gwrap"><div class="gchart" style="--pxh:' + PXH + 'px;width:' + (LABELW + trackW) + 'px">';
+  html += '<div class="grow ghead"><div class="glabel">Stage</div><div class="gtrack" style="width:' +
+    trackW + 'px">' + hours + lines + '</div></div>';
+
+  const g = new Map();
+  for (const e of evs){ if (!g.has(e.stage)) g.set(e.stage, []); g.get(e.stage).push(e); }
+  const stages = [...g.entries()].sort((a, b) => a[1][0].start - b[1][0].start);
+  for (const [s, list] of stages){
+    const ls = lanes(list);
+    const nL = Math.max(...ls.map(x => x.lane)) + 1;
+    html += '<div class="grow"><div class="glabel">' + esc(s) + '</div>' +
+      '<div class="gtrack" style="width:' + trackW + 'px;height:' + (nL * LANEH) + 'px">' + lines;
+    for (const { e, lane } of ls){
+      const en = e.end || e.start + H;
+      const live = !e.allDay && now >= e.start && now < en;
+      const w = Math.max(22, X(en) - X(e.start) - 3);
+      const t = w < 92 ? fmtT(e.start) : fmtT(e.start) + (e.end ? '–' + fmtT(e.end) : '');
+      html += '<button class="gblock' + (state.stars[e.id] ? ' on' : '') + (live ? ' live' : '') +
+        (e.rec ? ' rec' : '') +
+        '" data-ev="' + e.id + '" style="left:' + X(e.start) + 'px;top:' + (6 + lane * LANEH) +
+        'px;width:' + w + 'px;height:' + (LANEH - 12) + 'px">' +
+        '<span class="ga">' + (state.stars[e.id] ? '★ ' : '') + (e.rec ? '<i class="rd">◆</i> ' : '') +
+        esc(e.artist) + '</span>' +
+        '<span class="gt">' + esc(t) + '</span></button>';
+    }
+    html += '</div></div>';
+  }
+  html += '</div></div>' +
+    '<p class="gkey">Scroll sideways · tap a set for details · pink line = now · ☾ dashed = midnight</p>';
+  return html;
+}
+/* remember where the user scrolled to, and auto-centre on "now" the first time */
+const chartScroll = { day: null, left: null };
+function hookChartScroll(){
+  const w = $('.gwrap'); if (!w) return;
+  if (chartScroll.day === state.day && chartScroll.left != null){
+    w.scrollLeft = chartScroll.left;
+  } else {
+    chartScroll.day = state.day; chartScroll.left = null;
+    const nl = w.querySelector('.gnow');
+    if (nl) w.scrollLeft = Math.max(0, (parseInt(nl.style.left) || 0) - w.clientWidth * 0.35);
+  }
+  w.addEventListener('scroll', () => {
+    chartScroll.day = state.day; chartScroll.left = w.scrollLeft;
+  }, { passive: true });
+}
+
+function render(){
+  const has = state.events.length > 0;
+  $('#empty').classList.toggle('hidden', has);
+  ['#dayTabs', '#controls', '#main'].forEach(s => $(s).classList.toggle('hidden', !has));
+  $('#festTitle').textContent = has ? state.name : 'Nightshift';
+  const ds = days();
+  $('#festSub').textContent = has
+    ? state.events.length + ' sets · ' + ds.length + ' day' + (ds.length > 1 ? 's' : '')
+    : 'festival timetable';
+  if (!has) return;
+
+  if (!state.day || !ds.includes(state.day)){
+    const today = dayKey(Date.now());
+    state.day = ds.includes(today) ? today : ds[0];
+  }
+  $('#dayTabs').innerHTML = ds.map(k =>
+    '<button class="daytab' + (k === state.day ? ' on' : '') + '" data-d="' + k + '">' +
+    esc(dayLabel(k)) + '</button>').join('');
+
+  // filter chips — stages in order of first appearance across the festival
+  const allStages = [...new Set(state.events.map(e => e.stage))];
+  const anyF = state.fStages.size || state.fArtists.size || state.fRec;
+  const hasRec = state.events.some(e => e.rec);
+  $('#filterBtn').classList.toggle('flagged', !!anyF);
+  $('#filterBtn').classList.toggle('openf', filtersOpen);
+  $('#filterBar').classList.toggle('hidden', !has || !filtersOpen);
+  $('#filterBar').innerHTML =
+    (anyF ? '<button class="fchip clear" data-fclear>× Clear</button>' : '') +
+    (hasRec ? '<button class="fchip' + (state.fRec ? ' on' : '') + '" data-frec>◆ For you</button>' : '') +
+    '<button class="fchip' + (state.fArtists.size ? ' on' : '') + '" data-fa>✦ Artists' +
+      (state.fArtists.size ? ' · ' + state.fArtists.size : '') + '</button>' +
+    allStages.map(s => '<button class="fchip' + (state.fStages.has(s) ? ' on' : '') +
+      '" data-fs="' + esc(s) + '">' + esc(s) + '</button>').join('');
+
+  const evs = filtered().sort((a, b) => a.start - b.start || a.stage.localeCompare(b.stage));
+  const m = $('#main');
+
+  if (state.view === 'star'){
+    const st = evs.filter(e => state.stars[e.id]);
+    m.innerHTML = st.length ? starHtml(st)
+      : '<p class="emptyday">No starred sets on ' + esc(dayLong(state.day)) +
+        ' yet.<br>Tap the ☆ on any set to build your own running order — clashes get flagged here.</p>';
+  } else if (state.view === 'time'){
+    m.innerHTML = evs.length ? withMidnight(evs, true) : noRes();
+  } else if (state.view === 'chart'){
+    m.innerHTML = chartHtml(evs);
+    hookChartScroll();
+  } else {
+    const g = new Map();
+    for (const e of evs){ if (!g.has(e.stage)) g.set(e.stage, []); g.get(e.stage).push(e); }
+    const stages = [...g.entries()].sort((a, b) => a[1][0].start - b[1][0].start);
+    m.innerHTML = stages.length ? stages.map(([s, list]) =>
+      '<div class="stagehead"><h2>' + esc(s) + '</h2><span class="n">' + list.length +
+      ' set' + (list.length > 1 ? 's' : '') + '</span></div>' + withMidnight(list, false)
+    ).join('') : noRes();
+  }
+}
+
+/* ============================================================
+   8. EVENTS / WIRING
+   ============================================================ */
+$('#dayTabs').addEventListener('click', e => {
+  const b = e.target.closest('[data-d]');
+  if (b){ state.day = b.dataset.d; render(); window.scrollTo({ top: 0 }); }
+});
+$('#filterBtn').onclick = () => { filtersOpen = !filtersOpen; render(); };
+$('#viewSeg').addEventListener('click', e => {
+  const b = e.target.closest('[data-v]'); if (!b) return;
+  state.view = b.dataset.v;
+  [...$('#viewSeg').children].forEach(x => x.classList.toggle('on', x === b));
+  render();
+});
+$('#q').addEventListener('input', e => { state.q = e.target.value; render(); });
+$('#main').addEventListener('click', e => {
+  const g = e.target.closest('[data-ev]');
+  if (g){ openEv(g.dataset.ev); return; }
+  const s = e.target.closest('[data-star]');
+  if (s){
+    const id = s.dataset.star;
+    if (state.stars[id]) delete state.stars[id]; else state.stars[id] = 1;
+    save(); render(); return;
+  }
+  const d = e.target.closest('.desc');
+  if (d){
+    const id = d.dataset.id;
+    openDesc.has(id) ? openDesc.delete(id) : openDesc.add(id);
+    d.classList.toggle('open');
+  }
+});
+$('#importBtn').onclick  = () => $('#file').click();
+$('#emptyImport').onclick = () => $('#file').click();
+$('#file').addEventListener('change', e => {
+  if (e.target.files.length) handleFiles([...e.target.files]);
+  e.target.value = '';
+});
+/* drag & drop (handy when testing on a laptop) */
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => {
+  e.preventDefault();
+  if (e.dataTransfer.files.length) handleFiles([...e.dataTransfer.files]);
+});
+
+/* filter chips */
+$('#filterBar').addEventListener('click', e => {
+  const c = e.target.closest('[data-fs]');
+  if (c){
+    const s = c.dataset.fs;
+    state.fStages.has(s) ? state.fStages.delete(s) : state.fStages.add(s);
+    save(); render(); return;
+  }
+  if (e.target.closest('[data-frec]')){
+    state.fRec = !state.fRec; save(); render(); return;
+  }
+  if (e.target.closest('[data-fa]')) openArtists();
+});
+/* "clear filters" works from the chip row and from empty-day messages */
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-fclear]')){
+    state.fStages.clear(); state.fArtists.clear(); state.fRec = false;
+    save(); render();
+  }
+});
+
+/* artist picker */
+function artistIndex(){
+  const m = new Map();   // artist -> {n: set count, st: stages they play}
+  for (const e of state.events){
+    if (!m.has(e.artist)) m.set(e.artist, { n: 0, st: new Set() });
+    const a = m.get(e.artist); a.n++; a.st.add(e.stage);
+  }
+  return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+}
+function buildAList(){
+  const q = $('#aSearch').value.toLowerCase();
+  $('#aList').innerHTML = artistIndex()
+    .filter(([n]) => !q || n.toLowerCase().includes(q))
+    .map(([n, i]) => {
+      const sub = i.n > 1 ? i.n + ' sets' : [...i.st][0];
+      return '<label class="arow"><input type="checkbox" data-an="' + esc(n) + '"' +
+        (state.fArtists.has(n) ? ' checked' : '') + '><span>' + esc(n) +
+        '</span><span class="as">' + esc(sub) + '</span></label>';
+    }).join('') || '<p class="emptyday" style="padding:1.2rem">No artists match.</p>';
+}
+function openArtists(){ $('#aSearch').value = ''; buildAList(); $('#aDlg').showModal(); }
+$('#aSearch').addEventListener('input', buildAList);
+$('#aList').addEventListener('change', e => {
+  const cb = e.target.closest('[data-an]'); if (!cb) return;
+  const n = cb.dataset.an;
+  cb.checked ? state.fArtists.add(n) : state.fArtists.delete(n);
+  save(); render();   // schedule behind the popup updates live
+});
+$('#aClear').onclick = () => { state.fArtists.clear(); save(); buildAList(); render(); };
+$('#aDone').onclick  = () => $('#aDlg').close();
+
+/* settings */
+$('#settingsBtn').onclick = () => {
+  $('#setName').value = state.name;
+  $('#setCut').value = state.cutoff;
+  $('#dlg').showModal();
+};
+$('#closeDlg').onclick = () => $('#dlg').close();
+$('#saveDlg').onclick = () => {
+  state.name = $('#setName').value.trim() || 'My Festival';
+  state.cutoff = +$('#setCut').value;
+  save(); $('#dlg').close(); render();
+};
+$('#clearBtn').onclick = () => {
+  if (confirm('Delete the whole lineup and your stars?')){
+    state.events = []; state.stars = {}; state.name = 'My Festival';
+    state.fStages = new Set(); state.fArtists = new Set(); state.fRec = false;
+    sDel(KEY); $('#dlg').close(); render();
+  }
+};
+$('#exportBtn').onclick = () => {
+  const blob = new Blob([JSON.stringify(
+    { name: state.name, cutoff: state.cutoff, events: state.events, stars: state.stars,
+      fStages: [...state.fStages], fArtists: [...state.fArtists], fRec: state.fRec }, null, 1)],
+    { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = state.name.replace(/\W+/g, '-').toLowerCase() + '-backup.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+
+/* set details popup (opened from the chart) */
+let curEv = null;
+function openEv(id){
+  const e = state.events.find(x => x.id === id); if (!e) return;
+  curEv = e;
+  $('#evA').textContent = e.artist;
+  $('#evM').innerHTML =
+    '<span>' + esc(e.allDay ? 'All day' : fmtT(e.start) + (e.end ? ' – ' + fmtT(e.end) : '')) + '</span>' +
+    (e.end ? '<span class="dur">' + fmtDur(e.start, e.end) + '</span>' : '') +
+    ((!e.allDay && isLate(e.start)) ? '<span class="moontag">☾ after midnight</span>' : '');
+  $('#evS').textContent = e.stage;
+  $('#evR').classList.toggle('hidden', !e.rec);
+  const d = $('#evD'); d.textContent = e.desc; d.classList.toggle('hidden', !e.desc);
+  syncEvStar();
+  $('#evDlg').showModal();
+}
+function syncEvStar(){ $('#evStar').textContent = state.stars[curEv.id] ? '★ Starred' : '☆ Star'; }
+$('#evStar').onclick = () => {
+  if (!curEv) return;
+  if (state.stars[curEv.id]) delete state.stars[curEv.id]; else state.stars[curEv.id] = 1;
+  save(); syncEvStar(); render();
+};
+$('#evClose').onclick = () => $('#evDlg').close();
+
+/* toast */
+let toastT;
+function toast(msg){
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+/* ============================================================
+   9. SAMPLE LINEUP  (invented artists — just to demo the layout)
+   ============================================================ */
+function loadSample(){
+  if (state.events.length && !confirm('Replace the current lineup with the sample?')) return;
+  const base = new Date(); base.setHours(0, 0, 0, 0);
+  const fri = new Date(base); fri.setDate(fri.getDate() + (((5 - fri.getDay()) + 7) % 7 || 7));
+  const D  = (d, h, mi) => new Date(fri.getFullYear(), fri.getMonth(), fri.getDate() + d, h, mi).getTime();
+  const mk = (d, h, mi, dur, artist, stage, desc, rec) => ({
+    id: hash(artist + d + h + mi), artist, stage,
+    start: D(d, h, mi), end: D(d, h, mi) + dur * 60000, desc, allDay: false, rec: !!rec });
+  state.events = [
+    // Friday — Main Stage (note: KORVUS starts after midnight, stays on Friday)
+    mk(0,17, 0, 90,'Lumen Arc','Main Stage','Opening set · melodic house'),
+    mk(0,18,30, 90,'Polar Drift','Main Stage','Progressive · live'),
+    mk(0,20, 0, 90,'Nova Kessler','Main Stage','Peak-time techno'),
+    mk(0,21,30, 90,'Volta (Live)','Main Stage','Hardware live set · A/V show'),
+    mk(0,23, 0, 90,'Mara Iborra','Main Stage','Melodic techno'),
+    mk(1, 0,30,120,'Korvus','Main Stage','Headline · hard techno',1),
+    // Friday — Warehouse
+    mk(0,22, 0, 90,'Static Bloom','Warehouse','Hypnotic techno'),
+    mk(0,23,30, 90,'Hexadrome','Warehouse','Industrial'),
+    mk(1, 1, 0, 90,'Irina Volt','Warehouse','Hard groove',1),
+    mk(1, 2,30, 90,'Bassline Ritual b2b Subterra','Warehouse','Closing · expect chaos'),
+    // Friday — Garden
+    mk(0,16, 0,120,'Greenhouse Ambient','Garden','Ambient · bring a blanket'),
+    mk(0,18, 0, 90,'Juno Falls','Garden','Indie dance'),
+    mk(0,19,30, 90,'The Lighthouse Keepers (Live)','Garden','Live band'),
+    // Saturday — Main Stage
+    mk(1,17, 0, 90,'Echo Parade','Main Stage','House'),
+    mk(1,18,30,120,'Saturn Returns','Main Stage','Progressive'),
+    mk(1,20,30,120,'Monolith','Main Stage','Live A/V'),
+    mk(1,22,30,120,'Aiyana','Main Stage','Headline · melodic techno'),
+    // Saturday — Warehouse
+    mk(1,23, 0, 90,'Greyscale','Warehouse','Raw techno'),
+    mk(2, 0,30, 90,'Tunnel Vision','Warehouse','Hypnotic'),
+    mk(2, 2, 0,120,'Vera Lux','Warehouse','Closing set'),
+    // Saturday — Garden
+    mk(1,17, 0, 90,'Sundown Strings','Garden','Acoustic'),
+    mk(1,18,30, 90,'Cassette Club','Garden','Disco · vinyl only')
+  ];
+  state.name = 'Sample Festival'; state.stars = {}; state.day = null;
+  state.fStages = new Set(); state.fArtists = new Set(); state.fRec = false;
+  save(); render();
+  toast('Sample loaded — Friday runs to 04:00, all on Friday\u2019s page');
+}
+$('#sampleBtn').onclick = loadSample;
+
+/* ============================================================
+   10. START UP
+   ============================================================ */
+(async function init(){
+  const sel = $('#setCut');
+  for (let h = 0; h <= 9; h++){
+    const o = document.createElement('option');
+    o.value = h;
+    o.textContent = pad(h) + ':00' + (h === 0 ? ' (plain calendar days)' : '');
+    sel.append(o);
+  }
+  try {
+    const raw = await sGet(KEY);
+    if (raw){
+      const j = JSON.parse(raw);
+      if (j && Array.isArray(j.events)){
+        state.name = j.name || state.name;
+        state.cutoff = (j.cutoff != null) ? +j.cutoff : 6;
+        state.events = j.events;
+        state.stars = j.stars || {};
+        state.fStages = new Set(j.fStages || []);
+        state.fArtists = new Set(j.fArtists || []);
+        state.fRec = !!j.fRec;
+      }
+    }
+  } catch(e){}
+  filtersOpen = !!(state.fStages.size || state.fArtists.size || state.fRec);
+  render();
+  setInterval(() => { if (state.events.length) render(); }, 30000);  // keeps ON NOW fresh
+})();
+
+/* ============================================================
+   11. OFFLINE (only when hosted over https — harmless elsewhere)
+   The service worker caches the app so it opens with zero signal.
+   ============================================================ */
+if ('serviceWorker' in navigator &&
+    (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
